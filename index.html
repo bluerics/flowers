@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FOR YOU KATH — Pink &amp; Violet Stardust Lily Bouquet</title>
+  <meta name="description" content="Even from tiny dust, something beautiful blooms for you ✦" />
+  <meta property="og:title" content="FOR YOU KATH ✦" />
+  <meta property="og:description" content="Even from tiny dust, something beautiful blooms for you ✦" />
+  <meta property="og:image" content="pink_violet_lily_bouquet.jpg" />
+  <meta name="theme-color" content="#030106" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #030106;
+      color: #f3daf0;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .page {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+    }
+
+    .stage-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #bouquetCanvas {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      aspect-ratio: 860 / 840;
+      touch-action: none;
+      border-radius: 10px;
+    }
+
+    .loading-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: #030106;
+      color: #d9a7e8;
+      font-family: Georgia, "Times New Roman", serif;
+      font-style: italic;
+      font-size: 16px;
+      letter-spacing: 0.04em;
+      transition: opacity 0.6s ease;
+      pointer-events: none;
+    }
+
+    .loading-overlay.hidden {
+      opacity: 0;
+    }
+
+    .loading-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #ffe0f5 0%, #c86bff 65%, transparent 100%);
+      box-shadow: 0 0 16px #d67bff;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(0.8); opacity: 0.5; }
+      50% { transform: scale(1.4); opacity: 1; }
+    }
+
+    .error-box {
+      position: absolute;
+      max-width: 440px;
+      padding: 18px 22px;
+      border-radius: 12px;
+      background: rgba(28, 10, 42, 0.92);
+      border: 1px solid rgba(226, 148, 255, 0.35);
+      color: #f3d5f7;
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.5;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="stage-wrap">
+      <canvas id="bouquetCanvas" width="860" height="840" aria-label="Glowing pink and violet stardust lily bouquet animation for Kath"></canvas>
+      <div id="loadingOverlay" class="loading-overlay">
+        <div class="loading-dot"></div>
+        <span>Gathering stardust…</span>
+      </div>
+      <div id="errorBox" class="error-box"></div>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      const INTRO_LINE_1 = "FOR YOU";
+      const INTRO_LINE_2 = "KATH";
+      const ROMANTIC_QUOTE = "Even from tiny dust, something beautiful blooms for you  ✦";
+      const BOUQUET_IMAGE_URL = "pink_violet_lily_bouquet.jpg";
+
+      const WIDTH = 860;
+      const HEIGHT = 840;
+      const CX = WIDTH * 0.5;
+      const CY = HEIGHT * 0.47;
+      const TAU = Math.PI * 2;
+      const TOTAL_PARTICLES = 36000;
+
+      const BG_R = 3;
+      const BG_G = 1;
+      const BG_B = 6;
+
+      // Deterministic Mulberry32 PRNG seeded to match 20261218
+      function createRng(seed) {
+        let a = seed >>> 0;
+        return function rand() {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const rng = createRng(20261218);
+
+      function randUniform(lo, hi) {
+        return lo + (hi - lo) * rng();
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+      }
+
+      function mixRgbHex(c1, c2, t) {
+        const k = clamp(t, 0, 1);
+        const r = Math.floor(lerp(c1[0], c2[0], k));
+        const g = Math.floor(lerp(c1[1], c2[1], k));
+        const b = Math.floor(lerp(c1[2], c2[2], k));
+        return (
+          "#" +
+          r.toString(16).padStart(2, "0") +
+          g.toString(16).padStart(2, "0") +
+          b.toString(16).padStart(2, "0")
+        );
+      }
+
+      // Quickselect top-K indices by descending Float32Array key (Efraimidis–Spirakis weighted sampling)
+      function selectTopKIndices(keys, k) {
+        const len = keys.length;
+        const idx = new Int32Array(len);
+        for (let i = 0; i < len; i++) idx[i] = i;
+        if (k >= len) return idx;
+
+        let left = 0;
+        let right = len - 1;
+        const target = k - 1;
+
+        while (left < right) {
+          const mid = (left + right) >>> 1;
+          // Median-of-three pivot selection
+          const a = keys[idx[left]];
+          const b = keys[idx[mid]];
+          const c = keys[idx[right]];
+          let pivotIdx = mid;
+          if ((a >= b && a <= c) || (a <= b && a >= c)) pivotIdx = left;
+          else if ((c >= a && c <= b) || (c <= a && c >= b)) pivotIdx = right;
+
+          const pivotKey = keys[idx[pivotIdx]];
+          // Move pivot to right
+          let tmp = idx[pivotIdx];
+          idx[pivotIdx] = idx[right];
+          idx[right] = tmp;
+
+          let store = left;
+          for (let i = left; i < right; i++) {
+            if (keys[idx[i]] > pivotKey) {
+              tmp = idx[store];
+              idx[store] = idx[i];
+              idx[i] = tmp;
+              store++;
+            }
+          }
+          tmp = idx[store];
+          idx[store] = idx[right];
+          idx[right] = tmp;
+
+          if (store === target) break;
+          if (store < target) left = store + 1;
+          else right = store - 1;
+        }
+        return idx.subarray(0, k);
+      }
+
+      function loadRealisticBouquet(img) {
+        const srcCanvas = document.createElement("canvas");
+        srcCanvas.width = img.naturalWidth;
+        srcCanvas.height = img.naturalHeight;
+        const sctx = srcCanvas.getContext("2d", { willReadFrequently: true });
+        sctx.drawImage(img, 0, 0);
+
+        const sw = srcCanvas.width;
+        const sh = srcCanvas.height;
+        const srcData = sctx.getImageData(0, 0, sw, sh).data;
+
+        let minX = sw, maxX = -1, minY = sh, maxY = -1;
+        for (let y = 0; y < sh; y++) {
+          const rowOff = y * sw * 4;
+          for (let x = 0; x < sw; x++) {
+            const p = rowOff + x * 4;
+            const m = Math.max(srcData[p], srcData[p + 1], srcData[p + 2]);
+            if (m > 12) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        let x0 = 0, y0 = 0, cropW = sw, cropH = sh;
+        if (maxX >= minX && maxY >= minY) {
+          const pad = 6;
+          x0 = Math.max(0, minX - pad);
+          const x1 = Math.min(sw, maxX + pad);
+          y0 = Math.max(0, minY - pad);
+          const y1 = Math.min(sh, maxY + pad);
+          cropW = Math.max(1, x1 - x0);
+          cropH = Math.max(1, y1 - y0);
+        }
+
+        const maxW = WIDTH - 95;
+        const maxH = HEIGHT - 105;
+        const scale = Math.min(maxW / cropW, maxH / cropH);
+        const newW = Math.max(2, Math.floor(cropW * scale));
+        const newH = Math.max(2, Math.floor(cropH * scale));
+
+        const outCanvas = document.createElement("canvas");
+        outCanvas.width = WIDTH;
+        outCanvas.height = HEIGHT;
+        const octx = outCanvas.getContext("2d", { willReadFrequently: true });
+        octx.fillStyle = "#000000";
+        octx.fillRect(0, 0, WIDTH, HEIGHT);
+        octx.imageSmoothingEnabled = true;
+        octx.imageSmoothingQuality = "high";
+
+        const pasteX = Math.floor((WIDTH - newW) / 2);
+        const pasteY = Math.max(14, Math.floor((HEIGHT - 68 - newH) / 2));
+        octx.drawImage(srcCanvas, x0, y0, cropW, cropH, pasteX, pasteY, newW, newH);
+
+        return octx.getImageData(0, 0, WIDTH, HEIGHT).data;
+      }
+
+      function renderIntroTextTargets(nParticles) {
+        const maskCanvas = document.createElement("canvas");
+        maskCanvas.width = WIDTH;
+        maskCanvas.height = HEIGHT;
+        const mctx = maskCanvas.getContext("2d", { willReadFrequently: true });
+        mctx.fillStyle = "#000000";
+        mctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        mctx.fillStyle = "#ffffff";
+        mctx.textAlign = "center";
+        mctx.textBaseline = "middle";
+
+        mctx.font = 'bold 62px Georgia, "Times New Roman", serif';
+        mctx.fillText(INTRO_LINE_1, CX, CY - 98);
+
+        mctx.font = 'bold 146px Georgia, "Times New Roman", serif';
+        const metrics2 = mctx.measureText(INTRO_LINE_2);
+        const h2 =
+          metrics2.actualBoundingBoxAscent !== undefined && metrics2.actualBoundingBoxDescent !== undefined
+            ? metrics2.actualBoundingBoxAscent + metrics2.actualBoundingBoxDescent
+            : 108;
+        mctx.fillText(INTRO_LINE_2, CX, CY + 24);
+
+        // Parametric heart below "KATH"
+        const hx = CX;
+        const hy = CY + 24 + h2 * 0.5 + 44;
+        mctx.beginPath();
+        for (let s = 0; s < 40; s++) {
+          const a = (s / 40) * TAU;
+          const sinA = Math.sin(a);
+          const px = hx + 1.35 * (16 * sinA * sinA * sinA);
+          const py =
+            hy -
+            1.35 *
+              (13 * Math.cos(a) -
+                5 * Math.cos(2 * a) -
+                2 * Math.cos(3 * a) -
+                Math.cos(4 * a));
+          if (s === 0) mctx.moveTo(px, py);
+          else mctx.lineTo(px, py);
+        }
+        mctx.closePath();
+        mctx.fill();
+
+        const maskData = mctx.getImageData(0, 0, WIDTH, HEIGHT).data;
+        const txList = [];
+        const tyList = [];
+        for (let y = 0; y < HEIGHT; y++) {
+          const rowOff = y * WIDTH * 4;
+          for (let x = 0; x < WIDTH; x++) {
+            if (maskData[rowOff + x * 4] > 128) {
+              txList.push(x);
+              tyList.push(y);
+            }
+          }
+        }
+
+        const nText = Math.floor(nParticles * 0.78);
+        const mx = new Float32Array(nParticles);
+        const my = new Float32Array(nParticles);
+        const maskCount = txList.length;
+
+        if (maskCount > 0) {
+          for (let i = 0; i < nText; i++) {
+            const pick = Math.floor(rng() * maskCount);
+            mx[i] = txList[pick] + randUniform(-0.6, 0.6);
+            my[i] = tyList[pick] + randUniform(-0.6, 0.6);
+          }
+        }
+
+        for (let i = nText; i < nParticles; i++) {
+          const ang = randUniform(0, TAU);
+          const rx = randUniform(220, 410);
+          const ry = randUniform(130, 290);
+          mx[i] = clamp(CX + Math.cos(ang) * rx, 10, WIDTH - 10);
+          my[i] = clamp(CY + Math.sin(ang) * ry, 10, HEIGHT - 10);
+        }
+
+        // Fisher-Yates shuffle so particles map smoothly from text to bouquet
+        for (let i = nParticles - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          const tx = mx[i]; mx[i] = mx[j]; mx[j] = tx;
+          const ty = my[i]; my[i] = my[j]; my[j] = ty;
+        }
+
+        const textColR = new Float32Array(nParticles);
+        const textColG = new Float32Array(nParticles);
+        const textColB = new Float32Array(nParticles);
+
+        for (let i = 0; i < nParticles; i++) {
+          const xt = clamp((mx[i] - 140) / (WIDTH - 280), 0, 1);
+          const yt = clamp((my[i] - (CY - 140)) / 260, 0, 1);
+          textColR[i] = clamp(255 - 65 * xt * yt, 160, 255);
+          textColG[i] = clamp(218 - 120 * yt - 35 * xt, 72, 240);
+          textColB[i] = clamp(242 + 13 * xt - 18 * (1 - yt), 205, 255);
+        }
+
+        return { mx, my, textColR, textColG, textColB };
+      }
+
+      function buildStardustSystem(bouquetRgba, totalParticles) {
+        const numPix = WIDTH * HEIGHT;
+        const luma = new Float32Array(numPix);
+
+        let validCount = 0;
+        for (let i = 0; i < numPix; i++) {
+          const p = i * 4;
+          const r = bouquetRgba[p];
+          const g = bouquetRgba[p + 1];
+          const b = bouquetRgba[p + 2];
+          luma[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (r > 14 || g > 14 || b > 14) validCount++;
+        }
+
+        const vx = new Int16Array(validCount);
+        const vy = new Int16Array(validCount);
+        const vLuma = new Float32Array(validCount);
+        const keys = new Float32Array(validCount);
+
+        let ptr = 0;
+        for (let y = 0; y < HEIGHT; y++) {
+          const row = y * WIDTH;
+          const prevRow = y > 0 ? (y - 1) * WIDTH : row;
+          for (let x = 0; x < WIDTH; x++) {
+            const idx = row + x;
+            const p = idx * 4;
+            if (bouquetRgba[p] > 14 || bouquetRgba[p + 1] > 14 || bouquetRgba[p + 2] > 14) {
+              const lum = luma[idx];
+              const gx = x > 0 ? Math.abs(lum - luma[idx - 1]) : 0;
+              const gy = y > 0 ? Math.abs(lum - luma[prevRow + x]) : 0;
+              const edge = Math.hypot(gx, gy);
+              const w = 0.42 + (lum / 255) * 1.15 + clamp(edge / 36, 0, 2.5) * 1.55;
+              vx[ptr] = x;
+              vy[ptr] = y;
+              vLuma[ptr] = lum;
+              const u = Math.max(1e-7, rng());
+              keys[ptr] = Math.log(u) / w;
+              ptr++;
+            }
+          }
+        }
+
+        const n = Math.min(totalParticles, validCount);
+        const chosen = selectTopKIndices(keys, n);
+
+        const tx = new Float32Array(n);
+        const ty = new Float32Array(n);
+        const bouquetColR = new Float32Array(n);
+        const bouquetColG = new Float32Array(n);
+        const bouquetColB = new Float32Array(n);
+        const isSoft = new Uint8Array(n);
+        const isGlow = new Uint8Array(n);
+
+        for (let i = 0; i < n; i++) {
+          const c = chosen[i];
+          const cx = vx[c];
+          const cy = vy[c];
+          const lum0 = vLuma[c];
+
+          tx[i] = cx + randUniform(-0.25, 0.25);
+          ty[i] = cy + randUniform(-0.25, 0.25);
+
+          const p = (cy * WIDTH + cx) * 4;
+          const rL = Math.pow(clamp(bouquetRgba[p] / 255, 0, 1), 0.66) * 255;
+          const gL = Math.pow(clamp(bouquetRgba[p + 1] / 255, 0, 1), 0.66) * 255;
+          const bL = Math.pow(clamp(bouquetRgba[p + 2] / 255, 0, 1), 0.66) * 255;
+
+          const lumC = 0.299 * rL + 0.587 * gL + 0.114 * bL;
+          bouquetColR[i] = clamp((lumC + (rL - lumC) * 1.82) * 1.08, 0, 255);
+          bouquetColG[i] = clamp(lumC + (gL - lumC) * 1.82, 0, 255);
+          bouquetColB[i] = clamp((lumC + (bL - lumC) * 1.82) * 1.10, 0, 255);
+
+          isSoft[i] = lum0 > 26 && rng() < 0.94 ? 1 : 0;
+          isGlow[i] = lum0 > 90 && rng() < 0.48 ? 1 : 0;
+        }
+
+        const { mx, my, textColR, textColG, textColB } = renderIntroTextTargets(n);
+
+        const sx = new Float32Array(n);
+        const sy = new Float32Array(n);
+        const swirl = new Float32Array(n);
+        const phase = new Float32Array(n);
+        const driftSpeed = new Float32Array(n);
+        const twinkleSpeed = new Float32Array(n);
+        const hoverAmp = new Float32Array(n);
+        const textDelay = new Float32Array(n);
+        const gatherDelay = new Float32Array(n);
+        const pushX = new Float32Array(n);
+        const pushY = new Float32Array(n);
+
+        for (let i = 0; i < n; i++) {
+          const ang = randUniform(0, TAU);
+          const dist = randUniform(70, 500);
+          sx[i] = clamp(CX + Math.cos(ang) * dist + randUniform(-110, 110), 6, WIDTH - 8);
+          sy[i] = clamp(CY + Math.sin(ang) * dist * 0.92 + randUniform(-90, 90), 6, HEIGHT - 8);
+
+          const swirlSign = rng() < 0.5 ? -1 : 1;
+          swirl[i] = randUniform(50, 195) * swirlSign;
+
+          phase[i] = randUniform(0, TAU);
+          driftSpeed[i] = randUniform(1.0, 2.6);
+          twinkleSpeed[i] = randUniform(2.0, 5.2);
+          hoverAmp[i] = randUniform(0.30, 0.80);
+
+          const xNorm = clamp(mx[i] / WIDTH, 0, 1);
+          textDelay[i] = clamp(xNorm * 0.28 + randUniform(0, 0.16), 0, 0.44);
+
+          const yNorm = clamp((HEIGHT - ty[i]) / HEIGHT, 0, 1);
+          gatherDelay[i] = clamp(yNorm * 0.34 + randUniform(0, 0.15), 0, 0.48);
+        }
+
+        return {
+          n,
+          tx, ty,
+          mx, my,
+          sx, sy,
+          bouquetColR, bouquetColG, bouquetColB,
+          textColR, textColG, textColB,
+          isSoft, isGlow,
+          swirl, phase, driftSpeed, twinkleSpeed, hoverAmp,
+          textDelay, gatherDelay,
+          pushX, pushY
+        };
+      }
+
+      const canvas = document.getElementById("bouquetCanvas");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const loadingOverlay = document.getElementById("loadingOverlay");
+      const errorBox = document.getElementById("errorBox");
+
+      function showError(msg) {
+        loadingOverlay.classList.add("hidden");
+        errorBox.textContent = msg;
+        errorBox.style.display = "block";
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const bouquetRgba = loadRealisticBouquet(img);
+          const frag = buildStardustSystem(bouquetRgba, TOTAL_PARTICLES);
+          startAnimation(frag);
+        } catch (err) {
+          showError(
+            "Unable to read bouquet pixels in this browser context. Please open this page from a web server (e.g. GitHub Pages or localhost) rather than directly via file://."
+          );
+          console.error(err);
+        }
+      };
+      img.onerror = () => {
+        showError(`Could not load "${BOUQUET_IMAGE_URL}". Make sure it is in the same folder as index.html.`);
+      };
+      img.src = BOUQUET_IMAGE_URL;
+
+      function startAnimation(f) {
+        loadingOverlay.classList.add("hidden");
+
+        const numPix = WIDTH * HEIGHT;
+        const imageData = ctx.createImageData(WIDTH, HEIGHT);
+        const frameBuf = imageData.data;
+        const trailBuf = new Uint8Array(numPix * 3);
+
+        for (let p = 3; p < frameBuf.length; p += 4) {
+          frameBuf[p] = 255;
+        }
+
+        // Background twinkling stars
+        const numStars = 150;
+        const starIdx4 = new Int32Array(numStars);
+        const starPhase = new Float32Array(numStars);
+        const starR = new Uint8Array(numStars);
+        const starG = new Uint8Array(numStars);
+        const starB = new Uint8Array(numStars);
+
+        for (let i = 0; i < numStars; i++) {
+          const sx = 10 + Math.floor(rng() * (WIDTH - 20));
+          const sy = 10 + Math.floor(rng() * (HEIGHT - 20));
+          starIdx4[i] = (sy * WIDTH + sx) * 4;
+          starPhase[i] = randUniform(0, TAU);
+          const k = rng();
+          starR[i] = Math.floor(lerp(172, 255, k));
+          starG[i] = Math.floor(lerp(82, 224, k));
+          starB[i] = Math.floor(lerp(242, 244, k));
+        }
+
+        const phases = [
+          { name: "drift", dur: 1.0 },
+          { name: "to_text", dur: 2.6 },
+          { name: "hold_text", dur: 2.4 },
+          { name: "text_to_lily", dur: 4.0 },
+          { name: "hold_lily", dur: null }
+        ];
+
+        let paused = false;
+        let speedMult = 1.0;
+        let simTime = 0.0;
+        let phaseIdx = 0;
+        let phaseT = 0.0;
+
+        let pointerX = -9999;
+        let pointerY = -9999;
+        let pointerActive = false;
+
+        function updatePointerFromClient(clientX, clientY) {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          pointerX = ((clientX - rect.left) / rect.width) * WIDTH;
+          pointerY = ((clientY - rect.top) / rect.height) * HEIGHT;
+          pointerActive = true;
+        }
+
+        canvas.addEventListener("pointermove", (e) => {
+          updatePointerFromClient(e.clientX, e.clientY);
+        });
+        canvas.addEventListener("pointerdown", (e) => {
+          updatePointerFromClient(e.clientX, e.clientY);
+        });
+        canvas.addEventListener("pointerleave", () => {
+          pointerActive = false;
+        });
+        canvas.addEventListener("pointerup", (e) => {
+          if (e.pointerType !== "mouse") pointerActive = false;
+        });
+        canvas.addEventListener("pointercancel", () => {
+          pointerActive = false;
+        });
+
+        function togglePause() {
+          paused = !paused;
+        }
+
+        function replay() {
+          phaseIdx = 0;
+          phaseT = 0.0;
+          paused = false;
+          trailBuf.fill(0);
+        }
+
+        function adjustSpeed(delta) {
+          speedMult = clamp(speedMult + delta, 0.35, 2.5);
+        }
+
+        window.addEventListener("keydown", (e) => {
+          if (e.code === "Space") {
+            e.preventDefault();
+            togglePause();
+          } else if (e.key === "r" || e.key === "R") {
+            replay();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            adjustSpeed(0.25);
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            adjustSpeed(-0.25);
+          }
+        });
+
+        function maxPixel(p4, r, g, b) {
+          if (r > frameBuf[p4]) frameBuf[p4] = r;
+          if (g > frameBuf[p4 + 1]) frameBuf[p4 + 1] = g;
+          if (b > frameBuf[p4 + 2]) frameBuf[p4 + 2] = b;
+        }
+
+        const n = f.n;
+        const {
+          tx, ty, mx, my, sx, sy,
+          bouquetColR, bouquetColG, bouquetColB,
+          textColR, textColG, textColB,
+          isSoft, isGlow,
+          swirl, phase: phaseArr, driftSpeed, twinkleSpeed, hoverAmp,
+          textDelay, gatherDelay,
+          pushX, pushY
+        } = f;
+
+        const trailLen = numPix * 3;
+        const radius = 96.0;
+        const radius2 = radius * radius;
+        const rowStride4 = WIDTH * 4;
+
+        let lastTs = performance.now();
+
+        function renderFrame(phaseName, pNorm) {
+          const t = simTime;
+          let bouquetMix = 0.0;
+          let trailDecay = 78;
+          let captionAlpha = 0.0;
+          let boostSoft = false;
+
+          if (phaseName === "drift") {
+            bouquetMix = 0.0;
+            trailDecay = 175;
+            captionAlpha = 0.0;
+            boostSoft = false;
+          } else if (phaseName === "to_text") {
+            bouquetMix = 0.0;
+            trailDecay = Math.floor(lerp(185, 85, pNorm));
+            captionAlpha = 0.0;
+            boostSoft = false;
+          } else if (phaseName === "hold_text") {
+            bouquetMix = 0.0;
+            trailDecay = 75;
+            captionAlpha = 0.0;
+            boostSoft = false;
+          } else if (phaseName === "text_to_lily") {
+            bouquetMix = clamp(pNorm * 1.15, 0.0, 1.0);
+            trailDecay = Math.floor(lerp(190, 90, clamp((pNorm - 0.60) / 0.40, 0.0, 1.0)));
+            captionAlpha = clamp((pNorm - 0.55) / 0.45, 0.0, 1.0);
+            boostSoft = pNorm > 0.45;
+          } else {
+            // hold_lily
+            bouquetMix = 1.0;
+            trailDecay = 78;
+            captionAlpha = 1.0;
+            boostSoft = true;
+          }
+
+          // Decay trail buffer and composite onto dark background
+          for (let i = 0, j = 0; i < trailLen; i += 3, j += 4) {
+            const tr = (trailBuf[i] * trailDecay) >> 8;
+            const tg = (trailBuf[i + 1] * trailDecay) >> 8;
+            const tb = (trailBuf[i + 2] * trailDecay) >> 8;
+            trailBuf[i] = tr;
+            trailBuf[i + 1] = tg;
+            trailBuf[i + 2] = tb;
+            frameBuf[j] = tr > BG_R ? tr : BG_R;
+            frameBuf[j + 1] = tg > BG_G ? tg : BG_G;
+            frameBuf[j + 2] = tb > BG_B ? tb : BG_B;
+          }
+
+          // Background stars
+          for (let i = 0; i < numStars; i++) {
+            const tw = 0.35 + 0.65 * Math.sin(t * 2.4 + starPhase[i]);
+            const p4 = starIdx4[i];
+            frameBuf[p4] = (starR[i] * tw) | 0;
+            frameBuf[p4 + 1] = (starG[i] * tw) | 0;
+            frameBuf[p4 + 2] = (starB[i] * tw) | 0;
+          }
+
+          const invMix = 1.0 - bouquetMix;
+          const useOnlyTextCol = bouquetMix <= 0.001;
+          const useOnlyBouquetCol = bouquetMix >= 0.999;
+
+          const pActive = pointerActive;
+          const pxMouse = pointerX;
+          const pyMouse = pointerY;
+
+          for (let i = 0; i < n; i++) {
+            const ph = phaseArr[i];
+            let fx, fy;
+
+            if (phaseName === "drift") {
+              const ds = driftSpeed[i];
+              fx = sx[i] + Math.cos(t * ds + ph) * 16.0;
+              fy = sy[i] + Math.sin(t * ds * 0.85 + ph) * 16.0;
+            } else if (phaseName === "to_text") {
+              const del = textDelay[i];
+              let lt = (pNorm - del) / (1.0 - del);
+              if (lt < 0) lt = 0;
+              else if (lt > 1) lt = 1;
+              const k = lt < 0.5 ? 4.0 * lt * lt * lt : 1.0 - Math.pow(-2.0 * lt + 2.0, 3) * 0.5;
+              const x0 = sx[i], y0 = sy[i];
+              const dx = mx[i] - x0, dy = my[i] - y0;
+              const invD = 1.0 / (Math.hypot(dx, dy) + 1e-4);
+              const arc = Math.sin(k * Math.PI) * (swirl[i] * 0.68);
+              const hover = (1.0 - k) * 7.0 + hoverAmp[i] * 0.85;
+              fx = x0 + dx * k - dy * invD * arc + Math.cos(t * 2.4 + ph) * hover;
+              fy = y0 + dy * k + dx * invD * arc + Math.sin(t * 2.2 + ph) * hover;
+            } else if (phaseName === "hold_text") {
+              const h = hoverAmp[i] * 0.85;
+              fx = mx[i] + Math.cos(t * 2.3 + ph) * h;
+              fy = my[i] + Math.sin(t * 2.1 + ph) * h;
+            } else if (phaseName === "text_to_lily") {
+              const del = gatherDelay[i];
+              let lt = (pNorm - del) / (1.0 - del);
+              if (lt < 0) lt = 0;
+              else if (lt > 1) lt = 1;
+              const k = lt < 0.5 ? 4.0 * lt * lt * lt : 1.0 - Math.pow(-2.0 * lt + 2.0, 3) * 0.5;
+              const x0 = mx[i], y0 = my[i];
+              const dx = tx[i] - x0, dy = ty[i] - y0;
+              const invD = 1.0 / (Math.hypot(dx, dy) + 1e-4);
+              const arc = Math.sin(k * Math.PI) * (swirl[i] * 1.05);
+              const hover = (1.0 - k) * 9.0 + hoverAmp[i];
+              fx = x0 + dx * k - dy * invD * arc + Math.cos(t * 2.3 + ph) * hover;
+              fy = y0 + dy * k + dx * invD * arc + Math.sin(t * 2.0 + ph) * hover;
+            } else {
+              const h = hoverAmp[i];
+              fx = tx[i] + Math.cos(t * 2.0 + ph) * h;
+              fy = ty[i] + Math.sin(t * 1.8 + ph) * h;
+            }
+
+            // Mouse / touch stirring force
+            if (pActive) {
+              const mdx = fx - pxMouse;
+              const mdy = fy - pyMouse;
+              const mdist2 = mdx * mdx + mdy * mdy;
+              if (mdist2 < radius2) {
+                const mdist = Math.sqrt(mdist2) + 1e-3;
+                const force = (1.0 - mdist / radius) * 44.0;
+                pushX[i] += ((mdx / mdist) * force - pushX[i]) * 0.35;
+                pushY[i] += ((mdy / mdist) * force - pushY[i]) * 0.35;
+              } else {
+                pushX[i] *= 0.86;
+                pushY[i] *= 0.86;
+              }
+            } else {
+              pushX[i] *= 0.86;
+              pushY[i] *= 0.86;
+            }
+
+            fx += pushX[i];
+            fy += pushY[i];
+
+            const xi = Math.round(fx);
+            const yi = Math.round(fy);
+            if (xi < 2 || xi >= WIDTH - 3 || yi < 2 || yi >= HEIGHT - 3) continue;
+
+            let br, bg, bb;
+            if (useOnlyTextCol) {
+              br = textColR[i];
+              bg = textColG[i];
+              bb = textColB[i];
+            } else if (useOnlyBouquetCol) {
+              br = bouquetColR[i];
+              bg = bouquetColG[i];
+              bb = bouquetColB[i];
+            } else {
+              br = textColR[i] * invMix + bouquetColR[i] * bouquetMix;
+              bg = textColG[i] * invMix + bouquetColG[i] * bouquetMix;
+              bb = textColB[i] * invMix + bouquetColB[i] * bouquetMix;
+            }
+
+            const tw = 0.74 + 0.26 * Math.sin(t * twinkleSpeed[i] + ph);
+            let r = (br * tw) | 0;
+            let g = (bg * tw) | 0;
+            let b = (bb * tw) | 0;
+            if (r > 255) r = 255; else if (r < 0) r = 0;
+            if (g > 255) g = 255; else if (g < 0) g = 0;
+            if (b > 255) b = 255; else if (b < 0) b = 0;
+
+            const pixIdx = yi * WIDTH + xi;
+            const p4 = pixIdx * 4;
+            const p3 = pixIdx * 3;
+
+            if (r > frameBuf[p4]) frameBuf[p4] = r;
+            if (g > frameBuf[p4 + 1]) frameBuf[p4 + 1] = g;
+            if (b > frameBuf[p4 + 2]) frameBuf[p4 + 2] = b;
+
+            if (r > trailBuf[p3]) trailBuf[p3] = r;
+            if (g > trailBuf[p3 + 1]) trailBuf[p3 + 1] = g;
+            if (b > trailBuf[p3 + 2]) trailBuf[p3 + 2] = b;
+
+            if (boostSoft && isSoft[i]) {
+              const sr = (r * 240) >> 8;
+              const sg = (g * 240) >> 8;
+              const sb = (b * 240) >> 8;
+              const dr = (r * 190) >> 8;
+              const dg = (g * 190) >> 8;
+              const db = (b * 190) >> 8;
+              maxPixel(p4 + 4, sr, sg, sb);
+              maxPixel(p4 + rowStride4, sr, sg, sb);
+              maxPixel(p4 + rowStride4 + 4, dr, dg, db);
+            }
+
+            if (isGlow[i]) {
+              const gr = (r * 175) >> 8;
+              const gg = (g * 175) >> 8;
+              const gb = (b * 175) >> 8;
+              maxPixel(p4 - 4, gr, gg, gb);
+              maxPixel(p4 + 4, gr, gg, gb);
+              maxPixel(p4 - rowStride4, gr, gg, gb);
+              maxPixel(p4 + rowStride4, gr, gg, gb);
+            }
+          }
+
+          ctx.putImageData(imageData, 0, 0);
+
+          if (captionAlpha > 0.01) {
+            ctx.save();
+            ctx.font = 'italic 19px Georgia, "Times New Roman", serif';
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = mixRgbHex([3, 1, 6], [255, 222, 244], captionAlpha);
+            ctx.fillText(ROMANTIC_QUOTE, CX, HEIGHT - 32);
+            ctx.restore();
+          }
+        }
+
+        function loop(now) {
+          const elapsedSec = Math.min((now - lastTs) / 1000, 0.05);
+          lastTs = now;
+
+          if (!paused) {
+            const dt = elapsedSec * speedMult;
+            simTime += dt;
+            phaseT += dt;
+
+            let current = phases[phaseIdx];
+            if (current.dur !== null && phaseT >= current.dur) {
+              phaseT = 0.0;
+              phaseIdx = Math.min(phaseIdx + 1, phases.length - 1);
+              current = phases[phaseIdx];
+            }
+
+            const pNorm = current.dur === null ? 1.0 : clamp(phaseT / current.dur, 0.0, 1.0);
+            renderFrame(current.name, pNorm);
+          }
+
+          requestAnimationFrame(loop);
+        }
+
+        requestAnimationFrame(loop);
+      }
+    })();
+  </script>
+</body>
+</html>
